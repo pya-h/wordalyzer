@@ -13,12 +13,12 @@ class Comment:
 
 	@staticmethod
 	def average():
-		sum = 0
+		_sum = 0
 		sum_likes = 0
 		for x in Comment.S:
-			sum_likes += x.likes
-			sum += x.score * x.likes
-		return sum / sum_likes
+			sum_likes += (x.likes if x.likes else 0)
+			_sum += (x.score if x.score else 0) * (x.likes if x.likes else 0)
+		return _sum / sum_likes
 
 class Word:
 	S = []
