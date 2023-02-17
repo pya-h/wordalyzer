@@ -15,7 +15,6 @@ const capture = () => {
             canvas.remove()
         })
 }
-
 window.onload = () => {
     setTimeout(() => { // this timeout is for making sure that all html elements are loaded
         const btnSaveTable = document.getElementById('btnSaveTable')
