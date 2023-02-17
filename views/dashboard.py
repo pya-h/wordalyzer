@@ -13,15 +13,11 @@ class Dashboard:
     def __init__(self, graph_words_title="", graph_words_type="bar", graph_timeline_type="line",
                  data_name="Unknown") -> None:
 
-        # preprocess data
-        # init dash
         self.dashboard = dash.Dash(__name__)
         self.dataset = None
-        # design the html layout
         self.marker = '#'
         self.tx, self.ty = self.extract_dataset(0, '#')
-        self.x, self.y = sort_by_y(self.tx, self.ty)  # actually dataset is mostly sorted, this line is just to make sure that
-        # data is always sorted
+        self.x, self.y = sort_by_y(self.tx, self.ty)
         self.graph_words_title = graph_words_title
         self.graph_words_type = graph_words_type
         self.graph_timeline_type = graph_timeline_type
@@ -175,7 +171,6 @@ class Dashboard:
                 cprint(f"Successfully exported to excel as 'excels/{self.data_name}.xlsx'", "green")
                 data_frame.T.to_excel(f"excels/{self.data_name}.xlsx")
 
-    # now run the server
     def run(self, port=8000, debug=False):
         self.dashboard.run_server("127.0.0.1", port, debug=debug)
 
