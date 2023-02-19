@@ -1,5 +1,6 @@
 const capture = () => {
     const captureElement = document.getElementById('tableWords')
+    if (!captureElement) return
     html2canvas(captureElement)
         .then(canvas => {
             canvas.style.display = 'none'
@@ -15,10 +16,9 @@ const capture = () => {
             canvas.remove()
         })
 }
-window.onload = () => {
-    setTimeout(() => { // this timeout is for making sure that all html elements are loaded
-        const btnSaveTable = document.getElementById('btnSaveTable')
-        btnSaveTable.addEventListener('click', capture)
 
-    }, 1000);
-}
+document.addEventListener('click', (event) => {
+    if (event.target.closest('#btnSaveTable')) {
+        capture()
+    }
+})

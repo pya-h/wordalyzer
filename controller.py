@@ -19,7 +19,7 @@ def new_dashboard(database=None, port=8000, domain="http://127.0.0.1", data_name
     Timer(1.0, open_browser).start()
 
     dashboard = Dashboard(graph_words_title="Words Statistics:", data_name=data_name)
-    server_thread = Thread(target=dashboard.run, args=[port, False])
+    server_thread = Thread(target=dashboard.run, args=[port, False], daemon=True)
     server_thread.start()
 
 

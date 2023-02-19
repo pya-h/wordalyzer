@@ -14,19 +14,11 @@ def find_max(collection):
 def sort_by_y(x, y):
     if len(x) != len(y):
         raise Exception("x and y must be correlated and from the same length")
-    ln = len(y)
-    for i in range(ln):
-        for j in range(i + 1, ln):
-            if y[j] > y[i]:
-                tx = x[i]
-                ty = y[i]
-
-                x[i] = x[j]
-                y[i] = y[j]
-
-                x[j] = tx
-                y[j] = ty
-    return x, y
+    if not x:
+        return [], []
+    pairs = sorted(zip(x, y), key=lambda pair: pair[1], reverse=True)
+    sorted_x, sorted_y = zip(*pairs)
+    return list(sorted_x), list(sorted_y)
 
 
 def sort_dict(statistics):
@@ -34,11 +26,4 @@ def sort_dict(statistics):
 
 
 def date_sort(lst):
-    lst_length = len(lst)
-    for i in range(lst_length):
-        for j in range(i + 1, lst_length):
-            if lst[j].date < lst[i].date:
-                temp = lst[j]
-                lst[j] = lst[i]
-                lst[i] = temp
-    return lst
+    return sorted(lst, key=lambda item: item.date)

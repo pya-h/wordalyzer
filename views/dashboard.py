@@ -1,12 +1,15 @@
-import dash
-from dash import dcc
-from dash import html
-import pandas as pd
-from models.word import Word, Comment
-from dash.dependencies import Input, Output
-from termcolor import cprint
-from shared import sort_by_y
 import os
+import dash
+from dash import dcc, html, no_update, callback_context
+from dash.dependencies import ALL, Input, Output
+import pandas as pd
+from termcolor import cprint
+from models.word import Word, Comment
+from shared import sort_by_y
+
+
+def _normalize_marker(marker):
+    return marker if marker and marker.lower() != 'none' else None
 
 
 class Dashboard:
@@ -22,16 +25,14 @@ class Dashboard:
         self.graph_words_type = graph_words_type
         self.graph_timeline_type = graph_timeline_type
         self.dashboard.layout = self.create_layout()
-        data_name = data_name.split('.')
-        data_name = ''.join(data_name[:-1])
-        self.data_name = data_name
+        self.data_name = os.path.splitext(data_name)[0] or "dataset"
         self.handle_preference_change_event()
         self.handle_marker_change_event()
         self.handle_timeline_word_select_event()
         self.handle_save_table_event()
 
     def extract_dataset(self, limit, marker=None):
-        self.dataset = Word.most_used(limit=int(limit), marker=marker)
+        self.dataset = Word.most_used(limit=int(limit), marker=_normalize_marker(marker))
         if type(self.dataset) is dict:
             return list(self.dataset.keys()), list(self.dataset.values())
         return self.dataset
@@ -55,7 +56,7 @@ class Dashboard:
                         dcc.Dropdown(
                             id="limit-filter",
                             options=[5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
-                            value="10",
+                            value=10,
                             clearable=False,
                             className="preference-drop-down"
                         ),
@@ -101,8 +102,8 @@ class Dashboard:
             [Input("limit-filter", "value"), Input("marker-char", "value")],
         )
         def update_chart_by_new_prefs(limit, marker):
-            self.marker = marker if marker and marker.lower() != 'none' else None
-            self.x, self.y = self.extract_dataset(limit, marker)
+            self.marker = _normalize_marker(marker)
+            self.x, self.y = self.extract_dataset(limit, self.marker)
 
             return {
                        "data": [
@@ -121,37 +122,42 @@ class Dashboard:
             [Input("marker-char", "value")],
         )
         def update_table_words_by_marker_change(marker):
-            return [self.update_table_words()]
+            return [self.update_table_words(marker)]
 
     def handle_timeline_word_select_event(self):
         @self.dashboard.callback(
             [Output("timeline-chart", "figure")],
-            [Input(f"btn_word_{i}", "n_clicks") for i in range(len(self.tx))],
+            [Input({"type": "word-btn", "index": ALL}, "n_clicks")],
         )
-        def change_word_timeline(*clicks):
-            for i, click in enumerate(clicks):
-                if click and self.clicked_state[i] != clicks[i]:
-                    self.clicked_state[i] = clicks[i]
-                    dataset = Word.timeline(self.tx[i], self.marker)
-
+        def change_word_timeline(clicks):
+            triggered_id = callback_context.triggered_id
+            triggered = callback_context.triggered
+            if (
+                isinstance(triggered_id, dict)
+                and triggered
+                and triggered[0].get("value")
+            ):
+                idx = triggered_id.get("index")
+                if isinstance(idx, int) and 0 <= idx < len(self.tx):
+                    word = self.tx[idx]
+                    dataset = Word.timeline(word, self.marker)
                     return {
-                               "data": [
-                                   {
-                                       "x": list(dataset.keys()),
-                                       "y": list(dataset.values()),
-                                       "type": self.graph_timeline_type,
-
-                                   }
-                               ],
-                               "layout": {"title": f"{self.tx[i]}'s timeline"}
-                           },
+                        "data": [
+                            {
+                                "x": list(dataset.keys()),
+                                "y": list(dataset.values()),
+                                "type": self.graph_timeline_type,
+                            }
+                        ],
+                        "layout": {"title": f"{word}'s timeline"},
+                    },
 
             return {
                        "data": [
                            {
                                "x": [],
                                "y": [],
-                               "type": "line",
+                               "type": self.graph_timeline_type,
                            },
                        ],
                        "layout": {"title": "Select a word to show its timeline:"},
@@ -163,32 +169,40 @@ class Dashboard:
             [Input("btnSaveTable", "n_clicks")]
         )
         def save_table_as_excel(click):
-            if self.dataset:
-                data_frame = pd.DataFrame(data=self.dataset, index=["Word", "Iterations"])
-                if not os.path.exists('excels'):
-                    os.makedirs('excels')
+            if not click or not self.tx:
+                return no_update
+            data_frame = pd.DataFrame({"Word": self.tx, "Iterations": self.ty})
+            if not os.path.exists('excels'):
+                os.makedirs('excels')
 
-                cprint(f"Successfully exported to excel as 'excels/{self.data_name}.xlsx'", "green")
-                data_frame.T.to_excel(f"excels/{self.data_name}.xlsx")
+            output_path = f"excels/{self.data_name}.xlsx"
+            data_frame.to_excel(output_path, index=False)
+            cprint(f"Successfully exported to excel as '{output_path}'", "green")
+            return no_update
 
     def run(self, port=8000, debug=False):
         self.dashboard.run_server("127.0.0.1", port, debug=debug)
 
-    def update_table_words(self):
+    def update_table_words(self, marker=None):
+        active_marker = self.marker if marker is None else _normalize_marker(marker)
+        self.marker = active_marker
         tbody = []
-        self.tx, self.ty = self.extract_dataset(0, self.marker)
+        self.tx, self.ty = self.extract_dataset(0, active_marker)
 
-        self.clicked_state = [0 for i in range(len(self.tx))]
         for i in range(0, len(self.tx), 2):
-            tbody.append(
-                html.Tr(children=[
-                    html.Td(), html.Td(html.Button(self.tx[i], id=f"btn_word_{i}",
-                                                   n_clicks=0, className="word-button")),
-                    html.Td(self.ty[i]),
-                    html.Td(html.Button(self.tx[i + 1],
-                                        id=f"btn_word_{i+1}", n_clicks=0,
-                                        className="word-button")),
-                    html.Td(self.ty[i + 1])
-                ]
-                ))
+            row_cells = [
+                html.Td(),
+                html.Td(html.Button(self.tx[i], id={"type": "word-btn", "index": i},
+                                    n_clicks=0, className="word-button")),
+                html.Td(self.ty[i]),
+            ]
+            if i + 1 < len(self.tx):
+                row_cells.extend([
+                    html.Td(html.Button(self.tx[i + 1], id={"type": "word-btn", "index": i + 1},
+                                        n_clicks=0, className="word-button")),
+                    html.Td(self.ty[i + 1]),
+                ])
+            else:
+                row_cells.extend([html.Td(), html.Td()])
+            tbody.append(html.Tr(children=row_cells))
         return tbody

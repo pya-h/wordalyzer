@@ -14,7 +14,7 @@ def dict_factory(cursor, row):
     return dict_result
 
 
-def db_load(database=DEFAULT_DATABASE_FILENAME, table_name=TABLE_COMMENTS, queries=[]):
+def db_load(database=DEFAULT_DATABASE_FILENAME, table_name=TABLE_COMMENTS, queries=None):
     with sqlite3.connect(database) as connection:
         connection.row_factory = dict_factory
         cursor = connection.cursor()
@@ -22,17 +22,18 @@ def db_load(database=DEFAULT_DATABASE_FILENAME, table_name=TABLE_COMMENTS, queri
 
 
 def extract_words(database):
+    Comment.S = []
     Word.S = []
     for row in database:
         _id = row[COL_ID]
-        text = row[COL_TEXT]
+        text = row[COL_TEXT] or ""
         post_id = row[COL_POST_ID]
         owner = row[COL_OWNER]
         date = row[COL_DATE]
         likes = row[COL_LIKES]
         score = row[COL_SCORE]
         Comment(text, post_id, owner, likes, score, date)
-        words = re.split("[\\s+,.;:'\"/!_]", text)
+        words = re.split(r"[\s+,.;:'\"/!_]", text)
         words = filter(lambda s: s, words)
         for word in words:
             Word(_id, post_id, word, owner, date, likes, score)
