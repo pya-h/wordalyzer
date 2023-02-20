@@ -24,8 +24,8 @@ class Dashboard:
         self.graph_words_title = graph_words_title
         self.graph_words_type = graph_words_type
         self.graph_timeline_type = graph_timeline_type
-        self.dashboard.layout = self.create_layout()
         self.data_name = os.path.splitext(data_name)[0] or "dataset"
+        self.dashboard.layout = self.create_layout()
         self.handle_preference_change_event()
         self.handle_marker_change_event()
         self.handle_timeline_word_select_event()
@@ -37,7 +37,19 @@ class Dashboard:
             return list(self.dataset.keys()), list(self.dataset.values())
         return self.dataset
 
+    def _build_marker_stats_children(self, marker):
+        word_stats = Word.summary(marker)
+        top_word, top_count = word_stats["top_word"]
+        top_label = f"top: {top_word} ({top_count:,})" if top_word else "no matching tokens"
+        marker_label = f"Marker '{marker}' Words" if marker else "All Words"
+        return [
+            html.Div(marker_label, className="stat-label"),
+            html.Div(f"{word_stats['unique_words']:,} unique", className="stat-value"),
+            html.Div(f"{word_stats['total_tokens']:,} total · {top_label}", className="stat-sub"),
+        ]
+
     def create_layout(self):
+        summary = Comment.summary()
         return html.Div(
             className="container",
             children=[
@@ -46,33 +58,74 @@ class Dashboard:
                     children=[
                         html.H1(children="Statistics & Timelines"),
                         html.P(
-                            children="Here we count all the hashtags that are used among the comments of post viewers:"),
+                            children=f"Dataset: {self.data_name} — Word and hashtag frequency, sentiment summary, and usage timelines."
+                        ),
                     ]
+                ),
+                html.Div(
+                    className="stats-grid",
+                    children=[
+                        html.Div(className="stat-card", children=[
+                            html.Div("Comments", className="stat-label"),
+                            html.Div(f"{summary['total_comments']:,}", className="stat-value"),
+                            html.Div(f"{summary['unique_authors']:,} unique authors", className="stat-sub"),
+                        ]),
+                        html.Div(className="stat-card", children=[
+                            html.Div("Total Likes", className="stat-label"),
+                            html.Div(f"{summary['total_likes']:,}", className="stat-value"),
+                            html.Div(f"{summary['avg_likes']:.1f} avg / comment", className="stat-sub"),
+                        ]),
+                        html.Div(className="stat-card", children=[
+                            html.Div("Sentiment Breakdown", className="stat-label"),
+                            html.Div(
+                                f"+{summary['positive_count']} / {summary['neutral_count']} / -{summary['negative_count']}",
+                                className="stat-value",
+                            ),
+                            html.Div(f"unweighted avg {summary['unweighted_score']:.4f}", className="stat-sub"),
+                        ]),
+                        html.Div(
+                            id="marker-stats-card",
+                            className="stat-card",
+                            children=self._build_marker_stats_children(self.marker),
+                        ),
+                    ],
                 ),
                 html.Hr(className="separator"),
                 html.Div(
+                    className="controls-row",
                     children=[
-                        html.Div(children="Limit", className="preference-drop-down"),
-                        dcc.Dropdown(
-                            id="limit-filter",
-                            options=[5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
-                            value=10,
-                            clearable=False,
-                            className="preference-drop-down"
+                        html.Div(
+                            className="control-group",
+                            children=[
+                                html.Div(children="Limit", className="control-label"),
+                                dcc.Dropdown(
+                                    id="limit-filter",
+                                    options=[5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
+                                    value=10,
+                                    clearable=False,
+                                    className="preference-drop-down",
+                                ),
+                            ],
                         ),
-                        html.Div(children="Marker Character", className="preference-drop-down"),
-                        dcc.Dropdown(
-                            id="marker-char",
-                            options=['None', '#', '$', '!', '@', '%', '^', '&', '*', '(', '_', '-', '~', '.'],
-                            value='#',
-                            clearable=False,
-                            className="preference-drop-down"
+                        html.Div(
+                            className="control-group",
+                            children=[
+                                html.Div(children="Marker Character", className="control-label"),
+                                dcc.Dropdown(
+                                    id="marker-char",
+                                    options=['None', '#', '$', '!', '@', '%', '^', '&', '*', '(', '_', '-', '~', '.'],
+                                    value='#',
+                                    clearable=False,
+                                    className="preference-drop-down",
+                                ),
+                            ],
                         ),
-                    ]
+                    ],
                 ),
                 dcc.Graph(id="words-chart"),
                 html.Hr(className="separator"),
-                html.H1(className="score-average", children=f"Score average is {Comment.average()}"),
+                html.H2(className="score-average",
+                        children=f"Weighted score average: {summary['weighted_score']:.4f}"),
                 dcc.Graph(id="timeline-chart", figure={
                     "data": [
                         {
@@ -118,11 +171,12 @@ class Dashboard:
 
     def handle_marker_change_event(self):
         @self.dashboard.callback(
-            [Output("tableWordsBody", "children")],
+            [Output("tableWordsBody", "children"), Output("marker-stats-card", "children")],
             [Input("marker-char", "value")],
         )
         def update_table_words_by_marker_change(marker):
-            return [self.update_table_words(marker)]
+            active_marker = _normalize_marker(marker)
+            return self.update_table_words(marker), self._build_marker_stats_children(active_marker)
 
     def handle_timeline_word_select_event(self):
         @self.dashboard.callback(
