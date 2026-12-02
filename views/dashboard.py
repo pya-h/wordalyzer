@@ -1,7 +1,7 @@
 import os
 import dash
-from dash import dcc, html, no_update, callback_context
-from dash.dependencies import ALL, Input, Output
+from dash import dcc, html, no_update
+from dash.dependencies import Input, Output
 import pandas as pd
 from termcolor import cprint
 from models.word import Word, Comment
@@ -28,6 +28,7 @@ class Dashboard:
         self.dashboard.layout = self.create_layout()
         self.handle_preference_change_event()
         self.handle_marker_change_event()
+        self.handle_table_render_event()
         self.handle_timeline_word_select_event()
         self.handle_save_table_event()
 
@@ -53,6 +54,10 @@ class Dashboard:
         return html.Div(
             className="container",
             children=[
+                dcc.Store(id="table-words-data"),
+                dcc.Store(id="table-render-ack"),
+                dcc.Store(id="selected-word-store"),
+                html.Button(id="timeline-trigger-btn", type="button", n_clicks=0, style={"display": "none"}),
                 html.Div(
                     className="title",
                     children=[
@@ -122,6 +127,26 @@ class Dashboard:
                         ),
                     ],
                 ),
+                html.Div(
+                    id="table-progress-wrapper",
+                    className="table-progress-wrapper",
+                    style={"display": "none"},
+                    children=[
+                        html.Div(
+                            className="table-progress-header",
+                            children=[
+                                html.Span("Rendering words table...", id="table-progress-label"),
+                                html.Span("0%", id="table-progress-percent"),
+                            ],
+                        ),
+                        html.Div(
+                            className="table-progress-track",
+                            children=[
+                                html.Div(id="table-progress-fill", className="table-progress-fill"),
+                            ],
+                        ),
+                    ],
+                ),
                 dcc.Graph(id="words-chart"),
                 html.Hr(className="separator"),
                 html.H2(className="score-average",
@@ -171,40 +196,72 @@ class Dashboard:
 
     def handle_marker_change_event(self):
         @self.dashboard.callback(
-            [Output("tableWordsBody", "children"), Output("marker-stats-card", "children")],
+            [Output("table-words-data", "data"), Output("marker-stats-card", "children")],
             [Input("marker-char", "value")],
         )
         def update_table_words_by_marker_change(marker):
             active_marker = _normalize_marker(marker)
-            return self.update_table_words(marker), self._build_marker_stats_children(active_marker)
+            self.marker = active_marker
+            self.tx, self.ty = self.extract_dataset(0, active_marker)
+            payload = {
+                "marker": active_marker,
+                "items": [[word, count] for word, count in zip(self.tx, self.ty)],
+            }
+            return payload, self._build_marker_stats_children(active_marker)
+
+    def handle_table_render_event(self):
+        # render large word tables in js chunks so dash/react does not block the main thread
+        self.dashboard.clientside_callback(
+            """
+            function(payload) {
+                if (window.renderWordalyzerTable && payload) {
+                    window.renderWordalyzerTable(payload);
+                }
+                return window.dash_clientside.no_update;
+            }
+            """,
+            Output("table-render-ack", "data"),
+            [Input("table-words-data", "data")],
+        )
 
     def handle_timeline_word_select_event(self):
+        self.dashboard.clientside_callback(
+            """
+            function(nClicks) {
+                if (!nClicks || !window.__wordalyzerPendingWord) {
+                    return window.dash_clientside.no_update;
+                }
+                return {
+                    word: window.__wordalyzerPendingWord.word,
+                    marker: window.__wordalyzerPendingWord.marker,
+                    seq: nClicks
+                };
+            }
+            """,
+            Output("selected-word-store", "data"),
+            [Input("timeline-trigger-btn", "n_clicks")],
+            prevent_initial_call=True,
+        )
+
         @self.dashboard.callback(
             [Output("timeline-chart", "figure")],
-            [Input({"type": "word-btn", "index": ALL}, "n_clicks")],
+            [Input("selected-word-store", "data")],
         )
-        def change_word_timeline(clicks):
-            triggered_id = callback_context.triggered_id
-            triggered = callback_context.triggered
-            if (
-                isinstance(triggered_id, dict)
-                and triggered
-                and triggered[0].get("value")
-            ):
-                idx = triggered_id.get("index")
-                if isinstance(idx, int) and 0 <= idx < len(self.tx):
-                    word = self.tx[idx]
-                    dataset = Word.timeline(word, self.marker)
-                    return {
-                        "data": [
-                            {
-                                "x": list(dataset.keys()),
-                                "y": list(dataset.values()),
-                                "type": self.graph_timeline_type,
-                            }
-                        ],
-                        "layout": {"title": f"{word}'s timeline"},
-                    },
+        def change_word_timeline(selection):
+            if isinstance(selection, dict) and selection.get("word"):
+                word = selection["word"]
+                marker = _normalize_marker(selection.get("marker"))
+                dataset = Word.timeline(word, marker)
+                return {
+                    "data": [
+                        {
+                            "x": list(dataset.keys()),
+                            "y": list(dataset.values()),
+                            "type": self.graph_timeline_type,
+                        }
+                    ],
+                    "layout": {"title": f"{word}'s timeline"},
+                },
 
             return {
                        "data": [
@@ -236,27 +293,3 @@ class Dashboard:
 
     def run(self, port=8000, debug=False):
         self.dashboard.run_server("127.0.0.1", port, debug=debug)
-
-    def update_table_words(self, marker=None):
-        active_marker = self.marker if marker is None else _normalize_marker(marker)
-        self.marker = active_marker
-        tbody = []
-        self.tx, self.ty = self.extract_dataset(0, active_marker)
-
-        for i in range(0, len(self.tx), 2):
-            row_cells = [
-                html.Td(),
-                html.Td(html.Button(self.tx[i], id={"type": "word-btn", "index": i},
-                                    n_clicks=0, className="word-button")),
-                html.Td(self.ty[i]),
-            ]
-            if i + 1 < len(self.tx):
-                row_cells.extend([
-                    html.Td(html.Button(self.tx[i + 1], id={"type": "word-btn", "index": i + 1},
-                                        n_clicks=0, className="word-button")),
-                    html.Td(self.ty[i + 1]),
-                ])
-            else:
-                row_cells.extend([html.Td(), html.Td()])
-            tbody.append(html.Tr(children=row_cells))
-        return tbody
