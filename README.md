@@ -15,7 +15,7 @@ Wordalyzer is a desktop launcher and local web dashboard for exploring word and 
 - **Top words bar chart**: Shows the most frequent words or prefixed tokens (controlled by the `Limit` dropdown from `5` to `50`).
 - **Marker prefix filtering**: Filter tokens by prefix character (`#`, `$`, `@`, `!`, and more) or select `None` to analyze all words.
 - **Per-word timeline**: Click any word button in the table below the charts to plot its occurrence timeline across comment timestamps.
-- **Export options**: Download the word frequency table as a PNG image (`html2canvas`) or export it to an Excel file under `excels/<dataset>.xlsx`.
+- **Export options**: Click the export icon in the word table header to choose between saving a PNG image or an Excel workbook (`.xlsx`) via your browser's save dialog.
 
 ## Setup and Usage
 
@@ -73,17 +73,15 @@ wordalyzer/
 │   ├── manage.py              # SQLite reader and word tokenizer
 │   └── word.py                # Comment and Word models, aggregations, and summaries
 └── views/
-    ├── dashboard.py           # Dash layout, charts, table, and Excel export callbacks
+    ├── dashboard.py           # Dash layout, charts, table data, and Excel download route
     ├── dataset_manager.py     # Tkinter database picker window
     └── assets/
-        ├── index.js           # client-side PNG capture handler for the word table
-        ├── styles.css         # dashboard styles
-        ├── font-awesome.js    # icon bundle for buttons
-        └── html2canvas.min.js # DOM-to-canvas export library
+        ├── index.js           # chunked table renderer, export modal, and Canvas PNG export
+        ├── styles.css         # dashboard and export modal styles
+        └── font-awesome.js    # icon bundle for buttons
 ```
 
 ## Limitations
 
 - **Shared in-memory model state**: `Comment.S` and `Word.S` are class-level lists populated whenever a database is loaded. Opening a second database replaces those lists in memory, so callbacks on a previously opened dashboard tab will read from the most recently loaded dataset.
 - **Local development server**: Dash runs with Werkzeug's development server bound to `127.0.0.1` and is intended for local use.
-- **Excel output location**: Clicking the export button writes directly to `excels/<dataset>.xlsx` in the working directory rather than prompting for a save path in the browser.

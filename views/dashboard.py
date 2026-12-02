@@ -1,15 +1,24 @@
+import io
 import os
+import re
 import dash
-from dash import dcc, html, no_update
+from dash import dcc, html
 from dash.dependencies import Input, Output
+from flask import jsonify, request, send_file
 import pandas as pd
-from termcolor import cprint
 from models.word import Word, Comment
 from shared import sort_by_y
+
+ILLEGAL_EXCEL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x0c\x0e-\x1f]")
+SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def _normalize_marker(marker):
     return marker if marker and marker.lower() != 'none' else None
+
+
+def _safe_export_stem(name):
+    return SAFE_FILENAME_RE.sub("_", name or "").strip("_") or "dataset"
 
 
 class Dashboard:
@@ -30,7 +39,7 @@ class Dashboard:
         self.handle_marker_change_event()
         self.handle_table_render_event()
         self.handle_timeline_word_select_event()
-        self.handle_save_table_event()
+        self.handle_excel_export_route()
 
     def extract_dataset(self, limit, marker=None):
         self.dataset = Word.most_used(limit=int(limit), marker=_normalize_marker(marker))
@@ -165,12 +174,91 @@ class Dashboard:
                 html.Table(id="tableWords", className="table-words", children=[
                     html.Thead(
                         html.Tr(children=[html.Th(
-                            html.Button(id="btnSaveTable", className="download-button",
+                            html.Button(id="btnSaveTable", type="button", className="download-button",
+                                        title="Export table",
                                         children=html.I(className="fas fa-cloud-upload-alt"))
                         ), html.Th("Word"), html.Th("Iterations"), html.Th("Word"), html.Th("Iterations"), ]),
                     ),
                     html.Tbody(id="tableWordsBody")
                 ]),
+                html.Div(
+                    id="export-modal",
+                    className="export-modal-backdrop",
+                    style={"display": "none"},
+                    children=[
+                        html.Div(
+                            className="export-modal-dialog",
+                            children=[
+                                html.Div(
+                                    className="export-modal-header",
+                                    children=[
+                                        html.H3("Export Word Table", className="export-modal-title"),
+                                        html.Button(
+                                            "×",
+                                            id="btnCloseExportModal",
+                                            type="button",
+                                            className="export-modal-close",
+                                            title="Close",
+                                        ),
+                                    ],
+                                ),
+                                html.P(
+                                    "Choose how you want to save the current word table.",
+                                    id="export-modal-subtitle",
+                                    className="export-modal-subtitle",
+                                ),
+                                html.Div(
+                                    className="export-options-row",
+                                    children=[
+                                        html.Button(
+                                            id="btnExportImage",
+                                            type="button",
+                                            className="export-option-button",
+                                            children=[
+                                                html.I(className="fas fa-image"),
+                                                html.Span("Image (.png)"),
+                                            ],
+                                        ),
+                                        html.Button(
+                                            id="btnExportExcel",
+                                            type="button",
+                                            className="export-option-button export-option-excel",
+                                            children=[
+                                                html.I(className="fas fa-file-excel"),
+                                                html.Span("Excel (.xlsx)"),
+                                            ],
+                                        ),
+                                    ],
+                                ),
+                                html.Div(
+                                    id="export-progress-wrapper",
+                                    className="export-progress-wrapper",
+                                    style={"display": "none"},
+                                    children=[
+                                        html.Div(
+                                            className="table-progress-header",
+                                            children=[
+                                                html.Span("Preparing export...", id="export-progress-label"),
+                                                html.Span("0%", id="export-progress-percent"),
+                                            ],
+                                        ),
+                                        html.Div(
+                                            className="table-progress-track",
+                                            children=[
+                                                html.Div(id="export-progress-fill", className="table-progress-fill"),
+                                            ],
+                                        ),
+                                    ],
+                                ),
+                                html.Div(
+                                    id="export-status-message",
+                                    className="export-status-message",
+                                    style={"display": "none"},
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
             ]
         )
 
@@ -204,6 +292,7 @@ class Dashboard:
             self.marker = active_marker
             self.tx, self.ty = self.extract_dataset(0, active_marker)
             payload = {
+                "dataset": self.data_name,
                 "marker": active_marker,
                 "items": [[word, count] for word, count in zip(self.tx, self.ty)],
             }
@@ -274,22 +363,35 @@ class Dashboard:
                        "layout": {"title": "Select a word to show its timeline:"},
                    },
 
-    def handle_save_table_event(self):
-        @self.dashboard.callback(
-            Output("btnSaveTable", "n_clicks"),
-            [Input("btnSaveTable", "n_clicks")]
-        )
-        def save_table_as_excel(click):
-            if not click or not self.tx:
-                return no_update
-            data_frame = pd.DataFrame({"Word": self.tx, "Iterations": self.ty})
-            if not os.path.exists('excels'):
-                os.makedirs('excels')
+    def handle_excel_export_route(self):
+        @self.dashboard.server.route("/export/excel")
+        def export_table_as_excel():
+            if "marker" in request.args:
+                requested_marker = _normalize_marker(request.args.get("marker"))
+            else:
+                requested_marker = self.marker
 
-            output_path = f"excels/{self.data_name}.xlsx"
-            data_frame.to_excel(output_path, index=False)
-            cprint(f"Successfully exported to excel as '{output_path}'", "green")
-            return no_update
+            if requested_marker == self.marker and self.tx is not None:
+                words, counts = self.tx, self.ty
+            else:
+                words, counts = self.extract_dataset(0, requested_marker)
+
+            if not words:
+                return jsonify({"error": "No words available to export."}), 400
+
+            clean_words = [ILLEGAL_EXCEL_CHARS_RE.sub("", str(word)) for word in words]
+            data_frame = pd.DataFrame({"Word": clean_words, "Iterations": counts})
+            buffer = io.BytesIO()
+            data_frame.to_excel(buffer, index=False)
+            buffer.seek(0)
+
+            stem = _safe_export_stem(self.data_name)
+            return send_file(
+                buffer,
+                mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                as_attachment=True,
+                download_name=f"{stem}-words.xlsx",
+            )
 
     def run(self, port=8000, debug=False):
         self.dashboard.run_server("127.0.0.1", port, debug=debug)
