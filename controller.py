@@ -27,5 +27,4 @@ if __name__ == '__main__':
     colorama.init()
 
     main = DatasetManager(new_dashboard)
-    main_thread = Thread(target=main.show)
-    main_thread.run()
+    main.show()

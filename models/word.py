@@ -110,7 +110,7 @@ class Word:
     def timeline(word, marker=None):
         prefix = marker if marker and marker.lower() != 'none' else ""
         target = f"{prefix}{word}".lower()
-        sames = date_sort([w for w in Word.S if w._.lower() == target])
+        sames = date_sort([w for w in Word.S if w._.lower() == target and w.date])
         tl = {}
         for sw in sames:
             tl[sw.date] = tl.get(sw.date, 0) + 1

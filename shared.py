@@ -1,14 +1,14 @@
 def find_max(collection):
     if not collection:
         return (None, None)
-    max_idx = list(collection.keys())[0] if type(collection) is dict else 0
-    max_value = collection[max_idx]
-    for key in collection:
-        if collection[key] > collection[max_idx]:
-            max_idx = key
-            max_value = collection[key]
+    items = iter(collection.items()) if isinstance(collection, dict) else enumerate(collection)
+    max_key, max_value = next(items)
+    for key, value in items:
+        if value > max_value:
+            max_key = key
+            max_value = value
 
-    return (max_idx, max_value)
+    return (max_key, max_value)
 
 
 def sort_by_y(x, y):
@@ -16,7 +16,7 @@ def sort_by_y(x, y):
         raise Exception("x and y must be correlated and from the same length")
     if not x:
         return [], []
-    pairs = sorted(zip(x, y), key=lambda pair: pair[1], reverse=True)
+    pairs = sorted(zip(x, y), key=lambda pair: (pair[1], pair[0]), reverse=True)
     sorted_x, sorted_y = zip(*pairs)
     return list(sorted_x), list(sorted_y)
 
@@ -26,4 +26,4 @@ def sort_dict(statistics):
 
 
 def date_sort(lst):
-    return sorted(lst, key=lambda item: item.date)
+    return sorted(lst, key=lambda item: item.date or "")

@@ -224,11 +224,15 @@ body {
 }
 
 .controls-panel {
+    position: relative;
+    z-index: 20;
     margin-bottom: 1.25rem;
     animation-delay: 0.14s;
 }
 
 .chart-panel {
+    position: relative;
+    z-index: 1;
     margin-bottom: 1.25rem;
     animation-delay: 0.18s;
 }
@@ -313,10 +317,34 @@ body {
 }
 
 .workspace-grid {
+    position: relative;
+    z-index: 1;
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
     gap: 1.25rem;
     align-items: start;
+}
+
+.workspace-grid.is-layout-settled .panel {
+    animation: none;
+}
+
+.workspace-grid.is-layout-settled .timeline-panel.is-updated {
+    animation: panelPulse 0.65s ease;
+}
+
+.workspace-grid.is-table-expanded,
+.workspace-grid.is-timeline-expanded {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace-grid.is-table-expanded .timeline-panel,
+.workspace-grid.is-timeline-expanded .timeline-panel {
+    position: static;
+}
+
+.workspace-grid.is-timeline-expanded .timeline-panel {
+    order: -1;
 }
 
 .table-panel {
@@ -333,8 +361,16 @@ body {
     animation: panelPulse 0.65s ease;
 }
 
-.table-panel-header {
+.table-panel-header,
+.timeline-panel-header {
     margin-bottom: 0.9rem;
+}
+
+.panel-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
 }
 
 .table-heading-group {
@@ -419,6 +455,12 @@ body {
     background-color: #eff6ff;
 }
 
+.table-empty-cell {
+    padding: 2.25rem 1rem !important;
+    color: var(--text-muted);
+    font-size: 0.92rem;
+}
+
 .word-button {
     width: 164px;
     max-width: 100%;
@@ -473,6 +515,40 @@ body {
     border-color: var(--accent-blue);
     color: #ffffff;
     transform: translateY(-1px);
+}
+
+.expand-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+    border: 1px solid #cbd5e1;
+    border-radius: 9px;
+    background: var(--surface-subtle);
+    color: var(--text-secondary);
+    font-size: 0.83rem;
+    font-weight: 600;
+    padding: 0.48rem 0.78rem;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.15s ease;
+}
+
+.expand-button:hover {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: var(--accent-blue);
+    transform: translateY(-1px);
+}
+
+.expand-button.is-active {
+    background: var(--accent-blue);
+    border-color: var(--accent-blue);
+    color: #ffffff;
+}
+
+.expand-button.is-active:hover {
+    background: var(--accent-blue-dark);
+    border-color: var(--accent-blue-dark);
+    color: #ffffff;
 }
 
 .export-modal-backdrop {
@@ -697,6 +773,10 @@ body {
         position: static;
     }
 
+    .expand-button {
+        display: none;
+    }
+
     .score-average {
         align-items: flex-start;
         width: 100%;
@@ -725,6 +805,7 @@ body {
     .stat-card,
     .word-button,
     .download-button,
+    .expand-button,
     .export-option-button,
     .export-quality-option,
     .export-quality-panel,

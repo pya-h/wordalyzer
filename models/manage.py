@@ -1,6 +1,7 @@
+from contextlib import closing
+import re
 import sqlite3
 from .word import Word, Comment
-import re
 
 (DEFAULT_DATABASE_FILENAME, TABLE_COMMENTS, TABLE_POSTS, COL_TEXT, COL_ID, COL_POST_ID, COL_OWNER, COL_DATE, COL_LIKES,
  COL_LOCATION, COL_SCORE) \
@@ -15,7 +16,8 @@ def dict_factory(cursor, row):
 
 
 def db_load(database=DEFAULT_DATABASE_FILENAME, table_name=TABLE_COMMENTS, queries=None):
-    with sqlite3.connect(database) as connection:
+    # sqlite3 connection context only commits/rolls back and leaves the file handle open
+    with closing(sqlite3.connect(database)) as connection:
         connection.row_factory = dict_factory
         cursor = connection.cursor()
         return list(cursor.execute(f"SELECT * FROM {table_name}"))

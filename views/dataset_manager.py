@@ -1,9 +1,15 @@
 import os
+import socket
 import tkinter as tk
 from tkinter import filedialog
-from random import randrange
-from termcolor import cprint
 import webbrowser
+from termcolor import cprint
+
+
+def _find_free_port(host="127.0.0.1"):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((host, 0))
+        return sock.getsockname()[1]
 
 
 class DatasetManager:
@@ -121,9 +127,9 @@ class DatasetManager:
                 return None
             short_filename = os.path.basename(database_path)
             if self.on_file_change:
-                port = None
-                while not port or port in self.used_ports:
-                    port = randrange(1000, 65535)
+                port = _find_free_port()
+                while port in self.used_ports:
+                    port = _find_free_port()
                 self.lst_datasets.insert(tk.END, f"{short_filename} @ {self.domain}:{port}")
                 self.on_file_change(database_path, port, self.domain, short_filename)
                 self.used_ports.append(port)

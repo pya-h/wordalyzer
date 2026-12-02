@@ -11,6 +11,7 @@ const STANDARD_CANVAS_MAX_AREA = 32000000
 const HIGH_CANVAS_MAX_DIM = 30000
 const HIGH_CANVAS_MAX_AREA = 175000000
 const HIGH_SCALE_CANDIDATES = [4, 3, 2.5, 2, 1.5, 1.25, 1]
+const WORKSPACE_FLIP_DURATION_MS = 320
 
 const TABLE_PROGRESS_IDS = {
     wrapper: 'table-progress-wrapper',
@@ -31,6 +32,7 @@ let activeExportToken = 0
 let currentDatasetName = 'dataset'
 let currentRenderedMarker = '#'
 let currentRenderedItems = []
+let expandedWorkspacePanel = null
 
 // yields to the browser macrotask queue so large dom or canvas batches keep the ui responsive
 const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -105,8 +107,11 @@ const openExportModal = () => {
         subtitle.textContent = `${currentRenderedItems.length.toLocaleString()} words (${markerText}) — choose a format:`
     }
     togglePngQualityPanel(false)
-    setExportBusy(false)
-    setExportStatus('')
+    setExportBusy(currentRenderedItems.length === 0)
+    setExportStatus(
+        currentRenderedItems.length === 0 ? 'No words available to export for the current marker.' : '',
+        currentRenderedItems.length === 0
+    )
     setProgressBar(EXPORT_PROGRESS_IDS, false, 0, 'Preparing export...')
     modal.style.display = 'flex'
     if (typeof requestAnimationFrame === 'function') {
@@ -517,7 +522,16 @@ const renderWordalyzerTable = async (payload) => {
     if (!tbody) return
 
     tbody.replaceChildren()
-    if (items.length === 0) return
+    if (items.length === 0) {
+        const emptyRow = document.createElement('tr')
+        const emptyCell = document.createElement('td')
+        emptyCell.colSpan = 4
+        emptyCell.className = 'table-empty-cell'
+        emptyCell.textContent = 'No matching tokens found for this marker.'
+        emptyRow.appendChild(emptyCell)
+        tbody.appendChild(emptyRow)
+        return
+    }
 
     const totalItems = items.length
     const totalRows = Math.ceil(totalItems / 2)
@@ -565,7 +579,189 @@ const renderWordalyzerTable = async (payload) => {
 
 window.renderWordalyzerTable = renderWordalyzerTable
 
+const syncExpandButtonState = (buttonId, isExpanded, expandTitle, restoreTitle) => {
+    const button = document.getElementById(buttonId)
+    if (!button) return
+    button.classList.toggle('is-active', isExpanded)
+    button.setAttribute('aria-expanded', isExpanded ? 'true' : 'false')
+    button.title = isExpanded ? restoreTitle : expandTitle
+
+    const label = button.querySelector('.expand-button-label')
+    if (label) {
+        label.textContent = isExpanded ? 'Restore' : 'Expand'
+    }
+    const icon = button.querySelector('i')
+    if (icon) {
+        icon.classList.toggle('fa-compress-alt', isExpanded)
+        icon.classList.toggle('fa-expand-alt', !isExpanded)
+    }
+}
+
+const resizePlotlyChart = (graphId, delayMs = 60) => {
+    const triggerResize = () => {
+        if (!window.Plotly || !window.Plotly.Plots || typeof window.Plotly.Plots.resize !== 'function') return
+        const container = document.getElementById(graphId)
+        if (!container) return
+        const plot = container.querySelector('.js-plotly-plot') || container
+        window.Plotly.Plots.resize(plot)
+    }
+    if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(triggerResize)
+    } else {
+        triggerResize()
+    }
+    setTimeout(triggerResize, delayMs)
+}
+
+const prefersReducedMotion = () => (
+    typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+)
+
+const panelFlipCleanups = new WeakMap()
+
+const resetPanelFlipStyles = (panel) => {
+    if (!panel) return
+    const existingCleanup = panelFlipCleanups.get(panel)
+    if (existingCleanup) existingCleanup()
+    panel.style.transition = ''
+    panel.style.transform = ''
+    panel.style.transformOrigin = ''
+    panel.style.opacity = ''
+    panel.style.willChange = ''
+}
+
+const playWorkspacePanelFlip = (panels, firstRects, token) => {
+    if (!panels.length || prefersReducedMotion()) return
+
+    const lastRects = panels.map(panel => (
+        typeof panel.getBoundingClientRect === 'function' ? panel.getBoundingClientRect() : null
+    ))
+
+    panels.forEach((panel, index) => {
+        const first = firstRects[index]
+        const last = lastRects[index]
+        if (!first || !last || !last.width || !last.height) return
+
+        const dx = first.left - last.left
+        const dy = first.top - last.top
+        const sx = first.width / last.width
+        const sy = first.height / last.height
+
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) {
+            return
+        }
+
+        panel.style.transition = 'none'
+        panel.style.transformOrigin = 'top left'
+        panel.style.willChange = 'transform, opacity'
+        panel.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`
+        panel.style.opacity = '0.92'
+        void panel.offsetWidth
+
+        let cleaned = false
+        let fallbackTimer = null
+        const cleanup = () => {
+            if (cleaned) return
+            cleaned = true
+            if (fallbackTimer) clearTimeout(fallbackTimer)
+            if (typeof panel.removeEventListener === 'function') {
+                panel.removeEventListener('transitionend', onTransitionEnd)
+            }
+            panelFlipCleanups.delete(panel)
+            if (panel.__wordalyzerFlipToken === token) {
+                panel.style.transition = ''
+                panel.style.transform = ''
+                panel.style.transformOrigin = ''
+                panel.style.opacity = ''
+                panel.style.willChange = ''
+            }
+        }
+        const onTransitionEnd = (event) => {
+            if (event && event.target !== panel) return
+            cleanup()
+        }
+
+        panel.__wordalyzerFlipToken = token
+        panelFlipCleanups.set(panel, cleanup)
+        if (typeof panel.addEventListener === 'function') {
+            panel.addEventListener('transitionend', onTransitionEnd)
+        }
+
+        const startTransition = () => {
+            if (panel.__wordalyzerFlipToken !== token) return
+            panel.style.transition = `transform ${WORKSPACE_FLIP_DURATION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease`
+            panel.style.transform = 'translate(0, 0) scale(1, 1)'
+            panel.style.opacity = '1'
+            fallbackTimer = setTimeout(cleanup, WORKSPACE_FLIP_DURATION_MS + 60)
+        }
+
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(startTransition)
+        } else {
+            startTransition()
+        }
+    })
+}
+
+let activeWorkspaceFlipToken = 0
+
+const toggleWorkspacePanelWidth = (panelName) => {
+    const grid = document.getElementById('workspace-grid')
+    if (!grid) return null
+
+    const token = ++activeWorkspaceFlipToken
+    const panels = [
+        document.getElementById('table-panel'),
+        document.getElementById('timeline-panel'),
+    ].filter(Boolean)
+
+    panels.forEach(resetPanelFlipStyles)
+    const shouldAnimate = !prefersReducedMotion()
+    const firstRects = shouldAnimate
+        ? panels.map(panel => (
+            typeof panel.getBoundingClientRect === 'function' ? panel.getBoundingClientRect() : null
+        ))
+        : []
+
+    expandedWorkspacePanel = expandedWorkspacePanel === panelName ? null : panelName
+    const isTableExpanded = expandedWorkspacePanel === 'table'
+    const isTimelineExpanded = expandedWorkspacePanel === 'timeline'
+
+    grid.classList.add('is-layout-settled')
+    grid.classList.toggle('is-table-expanded', isTableExpanded)
+    grid.classList.toggle('is-timeline-expanded', isTimelineExpanded)
+
+    syncExpandButtonState(
+        'btnToggleTableWidth',
+        isTableExpanded,
+        'Enlarge frequency table',
+        'Restore side-by-side layout'
+    )
+    syncExpandButtonState(
+        'btnToggleTimelineWidth',
+        isTimelineExpanded,
+        'Enlarge timeline chart',
+        'Restore side-by-side layout'
+    )
+
+    if (shouldAnimate) {
+        playWorkspacePanelFlip(panels, firstRects, token)
+    }
+
+    resizePlotlyChart('timeline-chart', WORKSPACE_FLIP_DURATION_MS + 40)
+    return expandedWorkspacePanel
+}
+
 document.addEventListener('click', (event) => {
+    if (event.target.closest('#btnToggleTableWidth')) {
+        toggleWorkspacePanelWidth('table')
+        return
+    }
+    if (event.target.closest('#btnToggleTimelineWidth')) {
+        toggleWorkspacePanelWidth('timeline')
+        return
+    }
     if (event.target.closest('#btnSaveTable')) {
         openExportModal()
         return

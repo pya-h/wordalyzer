@@ -22,12 +22,13 @@ def _safe_export_stem(name):
 
 
 class Dashboard:
-    def __init__(self, graph_words_title="", graph_words_type="bar", graph_timeline_type="line",
+    def __init__(self, graph_words_title="", graph_words_type="bar", graph_timeline_type="scatter",
                  data_name="Unknown") -> None:
 
         self.dashboard = dash.Dash(__name__)
         self.dataset = None
         self.marker = '#'
+        self.table_marker = '#'
         self.tx, self.ty = self.extract_dataset(0, '#')
         self.x, self.y = sort_by_y(self.tx, self.ty)
         self.graph_words_title = graph_words_title
@@ -59,6 +60,34 @@ class Dashboard:
         ]
 
     def _build_words_figure(self, x_values, y_values):
+        has_data = bool(x_values)
+        layout = {
+            "title": {"text": self.graph_words_title} if self.graph_words_title else None,
+            "font": {
+                "family": "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+                "color": "#334155",
+            },
+            "paper_bgcolor": "rgba(0,0,0,0)",
+            "plot_bgcolor": "rgba(0,0,0,0)",
+            "margin": {"l": 48, "r": 20, "t": 32 if self.graph_words_title else 14, "b": 60},
+            "xaxis": {"showgrid": False, "linecolor": "#e2e8f0", "tickfont": {"size": 12}},
+            "yaxis": {
+                "gridcolor": "#f1f5f9",
+                "zerolinecolor": "#e2e8f0",
+                "rangemode": "tozero",
+                "tickfont": {"size": 12},
+            },
+            "hoverlabel": {"bgcolor": "#0f172a", "font": {"color": "#ffffff"}},
+            "annotations": [] if has_data else [{
+                "text": "No matching tokens for the active marker",
+                "xref": "paper",
+                "yref": "paper",
+                "x": 0.5,
+                "y": 0.5,
+                "showarrow": False,
+                "font": {"size": 13, "color": "#94a3b8"},
+            }],
+        }
         return {
             "data": [
                 {
@@ -72,40 +101,31 @@ class Dashboard:
                     "hovertemplate": "<b>%{x}</b><br>Count: %{y:,}<extra></extra>",
                 },
             ],
-            "layout": {
-                "title": {"text": self.graph_words_title} if self.graph_words_title else None,
-                "font": {
-                    "family": "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-                    "color": "#334155",
-                },
-                "paper_bgcolor": "rgba(0,0,0,0)",
-                "plot_bgcolor": "rgba(0,0,0,0)",
-                "margin": {"l": 48, "r": 20, "t": 32 if self.graph_words_title else 14, "b": 60},
-                "xaxis": {"showgrid": False, "linecolor": "#e2e8f0", "tickfont": {"size": 12}},
-                "yaxis": {"gridcolor": "#f1f5f9", "zerolinecolor": "#e2e8f0", "tickfont": {"size": 12}},
-                "hoverlabel": {"bgcolor": "#0f172a", "font": {"color": "#ffffff"}},
-                "transition": {"duration": 300, "easing": "cubic-in-out"},
-            },
+            "layout": layout,
         }
 
     def _build_timeline_figure(self, x_values=None, y_values=None,
-                               title_text="Select a word from the table"):
+                               title_text="Select a word from the table",
+                               empty_message="Click any word pill on the left to plot occurrences over time"):
         has_data = bool(x_values)
+        # plotly recognizes "scatter" rather than "line" for line charts
+        trace_type = "scatter" if self.graph_timeline_type == "line" else self.graph_timeline_type
         trace = {
             "x": x_values or [],
             "y": y_values or [],
-            "type": self.graph_timeline_type,
+            "type": trace_type,
             "hovertemplate": "%{x}<br>Occurrences: %{y:,}<extra></extra>",
         }
-        if self.graph_timeline_type in ("line", "scatter"):
+        if trace_type == "scatter":
             trace.update({
                 "mode": "lines+markers",
                 "line": {"color": "#0284c7", "width": 2.5, "shape": "spline"},
-                "marker": {"color": "#2563eb", "size": 5},
+                "marker": {"color": "#2563eb", "size": 6},
                 "fill": "tozeroy",
                 "fillcolor": "rgba(37, 99, 235, 0.08)",
             })
 
+        # omit layout.transition because plotly transition_axes corrupts linear-to-date range changes
         layout = {
             "title": {
                 "text": title_text,
@@ -121,21 +141,24 @@ class Dashboard:
             "plot_bgcolor": "rgba(0,0,0,0)",
             "margin": {"l": 44, "r": 18, "t": 44, "b": 52},
             "xaxis": {"showgrid": False, "linecolor": "#e2e8f0", "tickfont": {"size": 11}},
-            "yaxis": {"gridcolor": "#f1f5f9", "zerolinecolor": "#e2e8f0", "tickfont": {"size": 11}},
+            "yaxis": {
+                "gridcolor": "#f1f5f9",
+                "zerolinecolor": "#e2e8f0",
+                "rangemode": "tozero",
+                "tickfont": {"size": 11},
+            },
             "hovermode": "x unified",
             "hoverlabel": {"bgcolor": "#0f172a", "font": {"color": "#ffffff"}},
-            "transition": {"duration": 300, "easing": "cubic-in-out"},
-        }
-        if not has_data:
-            layout["annotations"] = [{
-                "text": "Click any word pill on the left to plot occurrences over time",
+            "annotations": [] if has_data else [{
+                "text": empty_message,
                 "xref": "paper",
                 "yref": "paper",
                 "x": 0.5,
                 "y": 0.5,
                 "showarrow": False,
                 "font": {"size": 13, "color": "#94a3b8"},
-            }]
+            }],
+        }
 
         return {"data": [trace], "layout": layout}
 
@@ -147,7 +170,24 @@ class Dashboard:
                 dcc.Store(id="table-words-data"),
                 dcc.Store(id="table-render-ack"),
                 dcc.Store(id="selected-word-store"),
-                html.Button(id="timeline-trigger-btn", type="button", n_clicks=0, style={"display": "none"}),
+                html.Button(
+                    id="timeline-trigger-btn",
+                    type="button",
+                    n_clicks=0,
+                    tabIndex="-1",
+                    **{"aria-hidden": "true"},
+                    style={
+                        "position": "absolute",
+                        "width": "1px",
+                        "height": "1px",
+                        "overflow": "hidden",
+                        "opacity": 0,
+                        "pointerEvents": "none",
+                        "margin": 0,
+                        "padding": 0,
+                        "border": 0,
+                    },
+                ),
                 html.Div(
                     className="title hero-header",
                     children=[
@@ -275,9 +315,11 @@ class Dashboard:
                     ],
                 ),
                 html.Div(
+                    id="workspace-grid",
                     className="workspace-grid",
                     children=[
                         html.Div(
+                            id="table-panel",
                             className="panel table-panel",
                             children=[
                                 html.Div(
@@ -290,14 +332,30 @@ class Dashboard:
                                                 html.Span("0 words", id="table-word-count-badge", className="count-badge"),
                                             ],
                                         ),
-                                        html.Button(
-                                            id="btnSaveTable",
-                                            type="button",
-                                            className="download-button",
-                                            title="Export table",
+                                        html.Div(
+                                            className="panel-actions",
                                             children=[
-                                                html.I(className="fas fa-download"),
-                                                html.Span("Export"),
+                                                html.Button(
+                                                    id="btnSaveTable",
+                                                    type="button",
+                                                    className="download-button",
+                                                    title="Export table",
+                                                    children=[
+                                                        html.I(className="fas fa-download"),
+                                                        html.Span("Export"),
+                                                    ],
+                                                ),
+                                                html.Button(
+                                                    id="btnToggleTableWidth",
+                                                    type="button",
+                                                    className="expand-button",
+                                                    title="Enlarge frequency table",
+                                                    **{"aria-expanded": "false"},
+                                                    children=[
+                                                        html.I(className="fas fa-expand-alt"),
+                                                        html.Span("Expand", className="expand-button-label"),
+                                                    ],
+                                                ),
                                             ],
                                         ),
                                     ],
@@ -329,12 +387,23 @@ class Dashboard:
                             className="panel timeline-panel",
                             children=[
                                 html.Div(
-                                    className="panel-header",
+                                    className="panel-header timeline-panel-header",
                                     children=[
                                         html.Div([
                                             html.H2("Word Timeline", className="panel-title"),
                                             html.P("Click any word in the table to inspect usage over time", className="panel-subtitle"),
                                         ]),
+                                        html.Button(
+                                            id="btnToggleTimelineWidth",
+                                            type="button",
+                                            className="expand-button",
+                                            title="Enlarge timeline chart",
+                                            **{"aria-expanded": "false"},
+                                            children=[
+                                                html.I(className="fas fa-expand-alt"),
+                                                html.Span("Expand", className="expand-button-label"),
+                                            ],
+                                        ),
                                     ],
                                 ),
                                 dcc.Graph(
@@ -477,12 +546,14 @@ class Dashboard:
         )
         def update_table_words_by_marker_change(marker):
             active_marker = _normalize_marker(marker)
+            tx, ty = self.extract_dataset(0, active_marker)
             self.marker = active_marker
-            self.tx, self.ty = self.extract_dataset(0, active_marker)
+            self.table_marker = active_marker
+            self.tx, self.ty = tx, ty
             payload = {
                 "dataset": self.data_name,
                 "marker": active_marker,
-                "items": [[word, count] for word, count in zip(self.tx, self.ty)],
+                "items": [[word, count] for word, count in zip(tx, ty)],
             }
             return payload, self._build_marker_stats_children(active_marker)
 
@@ -533,6 +604,7 @@ class Dashboard:
                     list(dataset.keys()),
                     list(dataset.values()),
                     f"Timeline for '{word}'",
+                    f"No dated occurrences found for '{word}'",
                 ),
 
             return self._build_timeline_figure(),
@@ -543,9 +615,9 @@ class Dashboard:
             if "marker" in request.args:
                 requested_marker = _normalize_marker(request.args.get("marker"))
             else:
-                requested_marker = self.marker
+                requested_marker = self.table_marker
 
-            if requested_marker == self.marker and self.tx is not None:
+            if requested_marker == self.table_marker and self.tx is not None:
                 words, counts = self.tx, self.ty
             else:
                 words, counts = self.extract_dataset(0, requested_marker)
