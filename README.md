@@ -14,8 +14,8 @@ Wordalyzer is a desktop launcher and local web dashboard for exploring word and 
 - **Summary overview**: Displays total comments, unique authors, total/average likes, positive/neutral/negative score breakdown, like-weighted and unweighted sentiment averages, and active marker totals.
 - **Top words bar chart**: Shows the most frequent words or prefixed tokens (controlled by the `Limit` dropdown from `5` to `50`).
 - **Marker prefix filtering**: Filter tokens by prefix character (`#`, `$`, `@`, `!`, and more) or select `None` to analyze all words.
-- **Per-word timeline**: Click any word button in the table below the charts to plot its occurrence timeline across comment timestamps.
-- **Export options**: Click the export icon in the word table header to choose between saving a PNG image or an Excel workbook (`.xlsx`) via your browser's save dialog.
+- **Per-word timeline**: Click any word pill in the frequency table to plot its occurrence timeline across comment timestamps.
+- **Export options**: Click **Export** in the frequency table header to save a PNG image (Standard or High Quality) or an Excel workbook (`.xlsx`) via your browser's save dialog.
 
 ## Setup and Usage
 

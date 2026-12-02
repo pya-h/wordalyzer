@@ -58,6 +58,87 @@ class Dashboard:
             html.Div(f"{word_stats['total_tokens']:,} total · {top_label}", className="stat-sub"),
         ]
 
+    def _build_words_figure(self, x_values, y_values):
+        return {
+            "data": [
+                {
+                    "x": x_values,
+                    "y": y_values,
+                    "type": self.graph_words_type,
+                    "marker": {
+                        "color": "#2563eb",
+                        "line": {"color": "#1d4ed8", "width": 1},
+                    },
+                    "hovertemplate": "<b>%{x}</b><br>Count: %{y:,}<extra></extra>",
+                },
+            ],
+            "layout": {
+                "title": {"text": self.graph_words_title} if self.graph_words_title else None,
+                "font": {
+                    "family": "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+                    "color": "#334155",
+                },
+                "paper_bgcolor": "rgba(0,0,0,0)",
+                "plot_bgcolor": "rgba(0,0,0,0)",
+                "margin": {"l": 48, "r": 20, "t": 32 if self.graph_words_title else 14, "b": 60},
+                "xaxis": {"showgrid": False, "linecolor": "#e2e8f0", "tickfont": {"size": 12}},
+                "yaxis": {"gridcolor": "#f1f5f9", "zerolinecolor": "#e2e8f0", "tickfont": {"size": 12}},
+                "hoverlabel": {"bgcolor": "#0f172a", "font": {"color": "#ffffff"}},
+                "transition": {"duration": 300, "easing": "cubic-in-out"},
+            },
+        }
+
+    def _build_timeline_figure(self, x_values=None, y_values=None,
+                               title_text="Select a word from the table"):
+        has_data = bool(x_values)
+        trace = {
+            "x": x_values or [],
+            "y": y_values or [],
+            "type": self.graph_timeline_type,
+            "hovertemplate": "%{x}<br>Occurrences: %{y:,}<extra></extra>",
+        }
+        if self.graph_timeline_type in ("line", "scatter"):
+            trace.update({
+                "mode": "lines+markers",
+                "line": {"color": "#0284c7", "width": 2.5, "shape": "spline"},
+                "marker": {"color": "#2563eb", "size": 5},
+                "fill": "tozeroy",
+                "fillcolor": "rgba(37, 99, 235, 0.08)",
+            })
+
+        layout = {
+            "title": {
+                "text": title_text,
+                "font": {"size": 14, "color": "#0f172a" if has_data else "#64748b"},
+                "x": 0.02,
+                "xanchor": "left",
+            },
+            "font": {
+                "family": "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+                "color": "#334155",
+            },
+            "paper_bgcolor": "rgba(0,0,0,0)",
+            "plot_bgcolor": "rgba(0,0,0,0)",
+            "margin": {"l": 44, "r": 18, "t": 44, "b": 52},
+            "xaxis": {"showgrid": False, "linecolor": "#e2e8f0", "tickfont": {"size": 11}},
+            "yaxis": {"gridcolor": "#f1f5f9", "zerolinecolor": "#e2e8f0", "tickfont": {"size": 11}},
+            "hovermode": "x unified",
+            "hoverlabel": {"bgcolor": "#0f172a", "font": {"color": "#ffffff"}},
+            "transition": {"duration": 300, "easing": "cubic-in-out"},
+        }
+        if not has_data:
+            layout["annotations"] = [{
+                "text": "Click any word pill on the left to plot occurrences over time",
+                "xref": "paper",
+                "yref": "paper",
+                "x": 0.5,
+                "y": 0.5,
+                "showarrow": False,
+                "font": {"size": 13, "color": "#94a3b8"},
+            }]
+
+        return {"data": [trace], "layout": layout}
+
     def create_layout(self):
         summary = Comment.summary()
         return html.Div(
@@ -68,28 +149,41 @@ class Dashboard:
                 dcc.Store(id="selected-word-store"),
                 html.Button(id="timeline-trigger-btn", type="button", n_clicks=0, style={"display": "none"}),
                 html.Div(
-                    className="title",
+                    className="title hero-header",
                     children=[
-                        html.H1(children="Statistics & Timelines"),
-                        html.P(
-                            children=f"Dataset: {self.data_name} — Word and hashtag frequency, sentiment summary, and usage timelines."
+                        html.Div(
+                            className="hero-copy",
+                            children=[
+                                html.Span("Wordalyzer Dashboard", className="hero-eyebrow"),
+                                html.H1(children="Statistics & Timelines"),
+                                html.P(
+                                    children=f"Dataset: {self.data_name} — Word and hashtag frequency, sentiment summary, and usage timelines."
+                                ),
+                            ],
                         ),
-                    ]
+                        html.Div(
+                            className="score-average",
+                            children=[
+                                html.Span("Weighted Score Average", className="score-average-label"),
+                                html.Span(f"{summary['weighted_score']:.4f}", className="score-average-value"),
+                            ],
+                        ),
+                    ],
                 ),
                 html.Div(
                     className="stats-grid",
                     children=[
-                        html.Div(className="stat-card", children=[
+                        html.Div(className="stat-card stat-card--blue", children=[
                             html.Div("Comments", className="stat-label"),
                             html.Div(f"{summary['total_comments']:,}", className="stat-value"),
                             html.Div(f"{summary['unique_authors']:,} unique authors", className="stat-sub"),
                         ]),
-                        html.Div(className="stat-card", children=[
+                        html.Div(className="stat-card stat-card--rose", children=[
                             html.Div("Total Likes", className="stat-label"),
                             html.Div(f"{summary['total_likes']:,}", className="stat-value"),
                             html.Div(f"{summary['avg_likes']:.1f} avg / comment", className="stat-sub"),
                         ]),
-                        html.Div(className="stat-card", children=[
+                        html.Div(className="stat-card stat-card--emerald", children=[
                             html.Div("Sentiment Breakdown", className="stat-label"),
                             html.Div(
                                 f"+{summary['positive_count']} / {summary['neutral_count']} / -{summary['negative_count']}",
@@ -99,88 +193,160 @@ class Dashboard:
                         ]),
                         html.Div(
                             id="marker-stats-card",
-                            className="stat-card",
+                            className="stat-card stat-card--indigo",
                             children=self._build_marker_stats_children(self.marker),
                         ),
                     ],
                 ),
-                html.Hr(className="separator"),
                 html.Div(
-                    className="controls-row",
+                    className="panel controls-panel",
                     children=[
                         html.Div(
-                            className="control-group",
+                            className="controls-row",
                             children=[
-                                html.Div(children="Limit", className="control-label"),
-                                dcc.Dropdown(
-                                    id="limit-filter",
-                                    options=[5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
-                                    value=10,
-                                    clearable=False,
-                                    className="preference-drop-down",
+                                html.Div(
+                                    className="control-group",
+                                    children=[
+                                        html.Div(children="Chart Limit", className="control-label"),
+                                        dcc.Dropdown(
+                                            id="limit-filter",
+                                            options=[5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
+                                            value=10,
+                                            clearable=False,
+                                            className="preference-drop-down",
+                                        ),
+                                    ],
+                                ),
+                                html.Div(
+                                    className="control-group",
+                                    children=[
+                                        html.Div(children="Marker Character", className="control-label"),
+                                        dcc.Dropdown(
+                                            id="marker-char",
+                                            options=['None', '#', '$', '!', '@', '%', '^', '&', '*', '(', '_', '-', '~', '.'],
+                                            value='#',
+                                            clearable=False,
+                                            className="preference-drop-down",
+                                        ),
+                                    ],
                                 ),
                             ],
                         ),
                         html.Div(
-                            className="control-group",
+                            id="table-progress-wrapper",
+                            className="table-progress-wrapper",
+                            style={"display": "none"},
                             children=[
-                                html.Div(children="Marker Character", className="control-label"),
-                                dcc.Dropdown(
-                                    id="marker-char",
-                                    options=['None', '#', '$', '!', '@', '%', '^', '&', '*', '(', '_', '-', '~', '.'],
-                                    value='#',
-                                    clearable=False,
-                                    className="preference-drop-down",
+                                html.Div(
+                                    className="table-progress-header",
+                                    children=[
+                                        html.Span("Rendering words table...", id="table-progress-label"),
+                                        html.Span("0%", id="table-progress-percent"),
+                                    ],
+                                ),
+                                html.Div(
+                                    className="table-progress-track",
+                                    children=[
+                                        html.Div(id="table-progress-fill", className="table-progress-fill"),
+                                    ],
                                 ),
                             ],
                         ),
                     ],
                 ),
                 html.Div(
-                    id="table-progress-wrapper",
-                    className="table-progress-wrapper",
-                    style={"display": "none"},
+                    className="panel chart-panel",
                     children=[
                         html.Div(
-                            className="table-progress-header",
+                            className="panel-header",
                             children=[
-                                html.Span("Rendering words table...", id="table-progress-label"),
-                                html.Span("0%", id="table-progress-percent"),
+                                html.Div([
+                                    html.H2("Top Words Distribution", className="panel-title"),
+                                    html.P("Most frequent tokens for the active marker and limit", className="panel-subtitle"),
+                                ]),
+                            ],
+                        ),
+                        dcc.Graph(
+                            id="words-chart",
+                            figure=self._build_words_figure(self.x, self.y),
+                            config={"displaylogo": False, "responsive": True},
+                            style={"height": "380px"},
+                        ),
+                    ],
+                ),
+                html.Div(
+                    className="workspace-grid",
+                    children=[
+                        html.Div(
+                            className="panel table-panel",
+                            children=[
+                                html.Div(
+                                    className="panel-header table-panel-header",
+                                    children=[
+                                        html.Div(
+                                            className="table-heading-group",
+                                            children=[
+                                                html.H2("Frequency Table", className="panel-title"),
+                                                html.Span("0 words", id="table-word-count-badge", className="count-badge"),
+                                            ],
+                                        ),
+                                        html.Button(
+                                            id="btnSaveTable",
+                                            type="button",
+                                            className="download-button",
+                                            title="Export table",
+                                            children=[
+                                                html.I(className="fas fa-download"),
+                                                html.Span("Export"),
+                                            ],
+                                        ),
+                                    ],
+                                ),
+                                html.Div(
+                                    className="table-scroll-container",
+                                    children=[
+                                        html.Table(
+                                            id="tableWords",
+                                            className="table-words",
+                                            children=[
+                                                html.Thead(
+                                                    html.Tr(children=[
+                                                        html.Th("Word"),
+                                                        html.Th("Iterations"),
+                                                        html.Th("Word"),
+                                                        html.Th("Iterations"),
+                                                    ]),
+                                                ),
+                                                html.Tbody(id="tableWordsBody"),
+                                            ],
+                                        ),
+                                    ],
+                                ),
                             ],
                         ),
                         html.Div(
-                            className="table-progress-track",
+                            id="timeline-panel",
+                            className="panel timeline-panel",
                             children=[
-                                html.Div(id="table-progress-fill", className="table-progress-fill"),
+                                html.Div(
+                                    className="panel-header",
+                                    children=[
+                                        html.Div([
+                                            html.H2("Word Timeline", className="panel-title"),
+                                            html.P("Click any word in the table to inspect usage over time", className="panel-subtitle"),
+                                        ]),
+                                    ],
+                                ),
+                                dcc.Graph(
+                                    id="timeline-chart",
+                                    figure=self._build_timeline_figure(),
+                                    config={"displaylogo": False, "responsive": True},
+                                    style={"height": "420px"},
+                                ),
                             ],
                         ),
                     ],
                 ),
-                dcc.Graph(id="words-chart"),
-                html.Hr(className="separator"),
-                html.H2(className="score-average",
-                        children=f"Weighted score average: {summary['weighted_score']:.4f}"),
-                dcc.Graph(id="timeline-chart", figure={
-                    "data": [
-                        {
-                            "x": [],
-                            "y": [],
-                            "type": self.graph_timeline_type,
-                        },
-                    ],
-                    "layout": {"title": ""},
-                },
-                          ),
-                html.Table(id="tableWords", className="table-words", children=[
-                    html.Thead(
-                        html.Tr(children=[html.Th(
-                            html.Button(id="btnSaveTable", type="button", className="download-button",
-                                        title="Export table",
-                                        children=html.I(className="fas fa-cloud-upload-alt"))
-                        ), html.Th("Word"), html.Th("Iterations"), html.Th("Word"), html.Th("Iterations"), ]),
-                    ),
-                    html.Tbody(id="tableWordsBody")
-                ]),
                 html.Div(
                     id="export-modal",
                     className="export-modal-backdrop",
@@ -214,6 +380,7 @@ class Dashboard:
                                             id="btnExportImage",
                                             type="button",
                                             className="export-option-button",
+                                            **{"aria-expanded": "false"},
                                             children=[
                                                 html.I(className="fas fa-image"),
                                                 html.Span("Image (.png)"),
@@ -226,6 +393,37 @@ class Dashboard:
                                             children=[
                                                 html.I(className="fas fa-file-excel"),
                                                 html.Span("Excel (.xlsx)"),
+                                            ],
+                                        ),
+                                    ],
+                                ),
+                                html.Div(
+                                    id="export-quality-panel",
+                                    className="export-quality-panel",
+                                    **{"aria-hidden": "true"},
+                                    children=[
+                                        html.Div("PNG Image Quality", className="export-quality-title"),
+                                        html.Div(
+                                            className="export-quality-grid",
+                                            children=[
+                                                html.Button(
+                                                    id="btnExportPngStandard",
+                                                    type="button",
+                                                    className="export-quality-option",
+                                                    children=[
+                                                        html.Span("Standard Quality", className="export-quality-name"),
+                                                        html.Span("Balanced resolution · smaller file", className="export-quality-desc"),
+                                                    ],
+                                                ),
+                                                html.Button(
+                                                    id="btnExportPngHigh",
+                                                    type="button",
+                                                    className="export-quality-option export-quality-high",
+                                                    children=[
+                                                        html.Span("High Quality", className="export-quality-name"),
+                                                        html.Span("Up to 4x detail · sharper on zoom", className="export-quality-desc"),
+                                                    ],
+                                                ),
                                             ],
                                         ),
                                     ],
@@ -270,17 +468,7 @@ class Dashboard:
         def update_chart_by_new_prefs(limit, marker):
             self.marker = _normalize_marker(marker)
             self.x, self.y = self.extract_dataset(limit, self.marker)
-
-            return {
-                       "data": [
-                           {
-                               "x": self.x,
-                               "y": self.y,
-                               "type": self.graph_words_type,
-                           },
-                       ],
-                       "layout": {"title": self.graph_words_title},
-                   },
+            return self._build_words_figure(self.x, self.y),
 
     def handle_marker_change_event(self):
         @self.dashboard.callback(
@@ -341,27 +529,13 @@ class Dashboard:
                 word = selection["word"]
                 marker = _normalize_marker(selection.get("marker"))
                 dataset = Word.timeline(word, marker)
-                return {
-                    "data": [
-                        {
-                            "x": list(dataset.keys()),
-                            "y": list(dataset.values()),
-                            "type": self.graph_timeline_type,
-                        }
-                    ],
-                    "layout": {"title": f"{word}'s timeline"},
-                },
+                return self._build_timeline_figure(
+                    list(dataset.keys()),
+                    list(dataset.values()),
+                    f"Timeline for '{word}'",
+                ),
 
-            return {
-                       "data": [
-                           {
-                               "x": [],
-                               "y": [],
-                               "type": self.graph_timeline_type,
-                           },
-                       ],
-                       "layout": {"title": "Select a word to show its timeline:"},
-                   },
+            return self._build_timeline_figure(),
 
     def handle_excel_export_route(self):
         @self.dashboard.server.route("/export/excel")

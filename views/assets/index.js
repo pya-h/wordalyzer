@@ -7,6 +7,10 @@ const EXPORT_HEADER_HEIGHT = 84
 const EXPORT_PADDING = 20
 const SAFE_CANVAS_WIDTH = 14000
 const SAFE_CANVAS_HEIGHT = 12000
+const STANDARD_CANVAS_MAX_AREA = 32000000
+const HIGH_CANVAS_MAX_DIM = 30000
+const HIGH_CANVAS_MAX_AREA = 175000000
+const HIGH_SCALE_CANDIDATES = [4, 3, 2.5, 2, 1.5, 1.25, 1]
 
 const TABLE_PROGRESS_IDS = {
     wrapper: 'table-progress-wrapper',
@@ -53,10 +57,11 @@ const buildExportFilename = (extension) => {
 }
 
 const setExportBusy = (busy) => {
-    const imgBtn = document.getElementById('btnExportImage')
-    const xlsxBtn = document.getElementById('btnExportExcel')
-    if (imgBtn) imgBtn.disabled = busy
-    if (xlsxBtn) xlsxBtn.disabled = busy
+    const controlIds = ['btnExportImage', 'btnExportExcel', 'btnExportPngStandard', 'btnExportPngHigh']
+    for (const id of controlIds) {
+        const el = document.getElementById(id)
+        if (el) el.disabled = busy
+    }
 }
 
 const setExportStatus = (message, isError = false) => {
@@ -73,6 +78,24 @@ const setExportStatus = (message, isError = false) => {
     statusEl.classList.toggle('is-error', isError)
 }
 
+const togglePngQualityPanel = (forceOpen) => {
+    const panel = document.getElementById('export-quality-panel')
+    const imgBtn = document.getElementById('btnExportImage')
+    if (!panel) return false
+
+    const nextOpen = typeof forceOpen === 'boolean'
+        ? forceOpen
+        : !panel.classList.contains('is-open')
+
+    panel.classList.toggle('is-open', nextOpen)
+    panel.setAttribute('aria-hidden', nextOpen ? 'false' : 'true')
+    if (imgBtn) {
+        imgBtn.classList.toggle('is-active', nextOpen)
+        imgBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false')
+    }
+    return nextOpen
+}
+
 const openExportModal = () => {
     const modal = document.getElementById('export-modal')
     if (!modal) return
@@ -81,16 +104,26 @@ const openExportModal = () => {
     if (subtitle) {
         subtitle.textContent = `${currentRenderedItems.length.toLocaleString()} words (${markerText}) — choose a format:`
     }
+    togglePngQualityPanel(false)
     setExportBusy(false)
     setExportStatus('')
     setProgressBar(EXPORT_PROGRESS_IDS, false, 0, 'Preparing export...')
     modal.style.display = 'flex'
+    if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => modal.classList.add('is-visible'))
+    } else {
+        modal.classList.add('is-visible')
+    }
 }
 
 const closeExportModal = () => {
     activeExportToken++
     const modal = document.getElementById('export-modal')
-    if (modal) modal.style.display = 'none'
+    if (modal) {
+        modal.classList.remove('is-visible')
+        modal.style.display = 'none'
+    }
+    togglePngQualityPanel(false)
     setExportBusy(false)
     setExportStatus('')
     setProgressBar(EXPORT_PROGRESS_IDS, false, 0, 'Preparing export...')
@@ -146,7 +179,7 @@ const writeBlobOutput = async (handle, blob, fallbackFilename) => {
     triggerBlobDownload(blob, fallbackFilename)
 }
 
-const computeExportCanvasLayout = (totalItems) => {
+const computeExportCanvasLayout = (totalItems, quality = 'standard') => {
     let pairColumns = 2
     while (
         Math.ceil(totalItems / pairColumns) * EXPORT_ROW_HEIGHT + EXPORT_HEADER_HEIGHT + EXPORT_PADDING * 2 > SAFE_CANVAS_HEIGHT
@@ -160,10 +193,27 @@ const computeExportCanvasLayout = (totalItems) => {
     const rowHeight = Math.min(EXPORT_ROW_HEIGHT, Math.max(22, Math.floor(maxBodyHeight / totalRows)))
     const width = pairColumns * EXPORT_PAIR_WIDTH + EXPORT_PADDING * 2
     const height = Math.min(SAFE_CANVAS_HEIGHT, EXPORT_PADDING * 2 + EXPORT_HEADER_HEIGHT + totalRows * rowHeight)
-    const canRetina = width * 2 <= SAFE_CANVAS_WIDTH && height * 2 <= SAFE_CANVAS_HEIGHT && (width * height * 4) <= 32000000
-    const scale = canRetina ? 2 : 1
 
-    return { pairColumns, totalRows, rowHeight, width, height, scale }
+    let scaleCandidates
+    if (quality === 'high') {
+        scaleCandidates = HIGH_SCALE_CANDIDATES.filter((candidate) => (
+            width * candidate <= HIGH_CANVAS_MAX_DIM
+            && height * candidate <= HIGH_CANVAS_MAX_DIM
+            && (width * candidate) * (height * candidate) <= HIGH_CANVAS_MAX_AREA
+        ))
+        if (!scaleCandidates.includes(1)) {
+            scaleCandidates.push(1)
+        }
+    } else {
+        const canRetina = (
+            width * 2 <= SAFE_CANVAS_WIDTH
+            && height * 2 <= SAFE_CANVAS_HEIGHT
+            && (width * height * 4) <= STANDARD_CANVAS_MAX_AREA
+        )
+        scaleCandidates = canRetina ? [2, 1] : [1]
+    }
+
+    return { pairColumns, totalRows, rowHeight, width, height, scale: scaleCandidates[0], scaleCandidates }
 }
 
 const fitCanvasText = (ctx, text, maxWidth) => {
@@ -189,15 +239,17 @@ const drawRoundedRect = (ctx, x, y, width, height, radius) => {
     ctx.closePath()
 }
 
-const renderTableToPngBlob = async (items, layout, token) => {
+const renderTableToPngBlob = async (items, layout, scale, token) => {
     const canvas = document.createElement('canvas')
-    canvas.width = layout.width * layout.scale
-    canvas.height = layout.height * layout.scale
+    canvas.width = Math.round(layout.width * scale)
+    canvas.height = Math.round(layout.height * scale)
 
     try {
         const ctx = canvas.getContext('2d')
         if (!ctx) throw new Error('Canvas 2D context is unavailable.')
-        ctx.scale(layout.scale, layout.scale)
+        ctx.imageSmoothingEnabled = true
+        ctx.imageSmoothingQuality = 'high'
+        ctx.scale(scale, scale)
 
         ctx.fillStyle = '#ffffff'
         ctx.fillRect(0, 0, layout.width, layout.height)
@@ -206,7 +258,7 @@ const renderTableToPngBlob = async (items, layout, token) => {
         const tableLeft = EXPORT_PADDING
         const titleBottom = EXPORT_PADDING + 34
 
-        ctx.fillStyle = '#111827'
+        ctx.fillStyle = '#0f172a'
         ctx.font = 'bold 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
         ctx.textAlign = 'left'
         ctx.textBaseline = 'middle'
@@ -214,16 +266,18 @@ const renderTableToPngBlob = async (items, layout, token) => {
         ctx.fillText(`${currentDatasetName} — ${markerDesc} (${items.length.toLocaleString()} words)`, tableLeft, EXPORT_PADDING + 14)
 
         const headerHeight = EXPORT_HEADER_HEIGHT - 34
-        ctx.fillStyle = '#2c3e50'
+        ctx.fillStyle = '#1e293b'
         ctx.fillRect(tableLeft, titleBottom, tableWidth, headerHeight)
+        ctx.fillStyle = '#2563eb'
+        ctx.fillRect(tableLeft, titleBottom, tableWidth, 3)
 
         ctx.fillStyle = '#ffffff'
         ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
         ctx.textAlign = 'center'
         for (let col = 0; col < layout.pairColumns; col++) {
             const colLeft = tableLeft + col * EXPORT_PAIR_WIDTH
-            ctx.fillText('Word', colLeft + 95, titleBottom + headerHeight / 2)
-            ctx.fillText('Count', colLeft + 235, titleBottom + headerHeight / 2)
+            ctx.fillText('Word', colLeft + 95, titleBottom + headerHeight / 2 + 1)
+            ctx.fillText('Count', colLeft + 235, titleBottom + headerHeight / 2 + 1)
         }
 
         const bodyTop = titleBottom + headerHeight
@@ -237,10 +291,10 @@ const renderTableToPngBlob = async (items, layout, token) => {
             const endRow = Math.min(startRow + EXPORT_CHUNK_ROWS, totalRows)
             for (let rowIdx = startRow; rowIdx < endRow; rowIdx++) {
                 const rowY = bodyTop + rowIdx * layout.rowHeight
-                ctx.fillStyle = rowIdx % 2 === 1 ? '#f9fafb' : '#ffffff'
+                ctx.fillStyle = rowIdx % 2 === 1 ? '#f8fafc' : '#ffffff'
                 ctx.fillRect(tableLeft, rowY, tableWidth, layout.rowHeight)
 
-                ctx.strokeStyle = '#e5e7eb'
+                ctx.strokeStyle = '#e2e8f0'
                 ctx.lineWidth = 1
                 ctx.beginPath()
                 ctx.moveTo(tableLeft, rowY + layout.rowHeight)
@@ -254,18 +308,19 @@ const renderTableToPngBlob = async (items, layout, token) => {
                     const colLeft = tableLeft + col * EXPORT_PAIR_WIDTH
 
                     drawRoundedRect(ctx, colLeft + 10, rowY + pillTopOffset, 172, pillHeight, pillHeight / 2)
-                    ctx.fillStyle = '#f3f4f6'
+                    ctx.fillStyle = '#f1f5f9'
                     ctx.fill()
-                    ctx.strokeStyle = '#d1d5db'
+                    ctx.strokeStyle = '#cbd5e1'
                     ctx.stroke()
 
-                    ctx.fillStyle = '#1f2937'
+                    ctx.fillStyle = '#1e293b'
                     ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
                     ctx.textAlign = 'center'
                     ctx.textBaseline = 'middle'
                     ctx.fillText(fitCanvasText(ctx, String(word), 156), colLeft + 96, rowY + layout.rowHeight / 2)
 
-                    ctx.font = '500 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+                    ctx.fillStyle = '#334155'
+                    ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
                     ctx.fillText(String(count), colLeft + 235, rowY + layout.rowHeight / 2)
                 }
             }
@@ -276,7 +331,7 @@ const renderTableToPngBlob = async (items, layout, token) => {
                 EXPORT_PROGRESS_IDS,
                 true,
                 percent,
-                `Rendering PNG (${renderedItems.toLocaleString()} / ${items.length.toLocaleString()})...`
+                `Rendering ${scale}x PNG (${renderedItems.toLocaleString()} / ${items.length.toLocaleString()})...`
             )
 
             if (endRow < totalRows) {
@@ -285,7 +340,7 @@ const renderTableToPngBlob = async (items, layout, token) => {
         }
 
         if (token !== activeExportToken) return null
-        setProgressBar(EXPORT_PROGRESS_IDS, true, 95, 'Encoding PNG image...')
+        setProgressBar(EXPORT_PROGRESS_IDS, true, 95, `Encoding ${scale}x PNG image...`)
         await yieldToBrowser()
         if (token !== activeExportToken) return null
 
@@ -305,7 +360,7 @@ const formatByteSize = (bytes) => {
     return `${(bytes / 1024).toFixed(1)} KB`
 }
 
-const exportTableAsImage = async () => {
+const exportTableAsImage = async (quality = 'standard') => {
     if (currentRenderedItems.length === 0) {
         setExportStatus('No words available to export for the current marker.', true)
         return
@@ -322,16 +377,35 @@ const exportTableAsImage = async () => {
     setProgressBar(EXPORT_PROGRESS_IDS, true, 0, 'Preparing PNG layout...')
 
     try {
-        const layout = computeExportCanvasLayout(currentRenderedItems.length)
-        const blob = await renderTableToPngBlob(currentRenderedItems, layout, token)
-        if (!blob || token !== activeExportToken) return
+        const layout = computeExportCanvasLayout(currentRenderedItems.length, quality)
+        let blob = null
+        let renderedScale = layout.scaleCandidates[layout.scaleCandidates.length - 1]
+        let lastError = null
+
+        // step down canvas scale if the browser rejects a high-resolution allocation
+        for (const candidateScale of layout.scaleCandidates) {
+            if (token !== activeExportToken) return
+            try {
+                blob = await renderTableToPngBlob(currentRenderedItems, layout, candidateScale, token)
+                renderedScale = candidateScale
+                if (blob) break
+            } catch (err) {
+                lastError = err
+            }
+        }
+
+        if (token !== activeExportToken) return
+        if (!blob) {
+            throw lastError || new Error('Failed to render PNG image.')
+        }
 
         setProgressBar(EXPORT_PROGRESS_IDS, true, 98, 'Saving PNG file...')
         await writeBlobOutput(handle, blob, suggestedName)
         if (token !== activeExportToken) return
 
+        const qualityLabel = quality === 'high' ? 'High' : 'Standard'
         setProgressBar(EXPORT_PROGRESS_IDS, true, 100, 'PNG export complete.')
-        setExportStatus(`Saved PNG (${formatByteSize(blob.size)}).`)
+        setExportStatus(`Saved PNG (${qualityLabel} ${renderedScale}x · ${formatByteSize(blob.size)}).`)
     } catch (err) {
         if (token === activeExportToken) {
             setProgressBar(EXPORT_PROGRESS_IDS, false, 0, 'Preparing export...')
@@ -415,7 +489,6 @@ const appendPairCells = (row, pair) => {
 
 const buildTableRow = (leftPair, rightPair) => {
     const row = document.createElement('tr')
-    row.appendChild(document.createElement('td'))
     appendPairCells(row, leftPair)
     appendPairCells(row, rightPair)
     return row
@@ -427,6 +500,11 @@ const renderWordalyzerTable = async (payload) => {
     currentDatasetName = payload && payload.dataset ? payload.dataset : 'dataset'
     currentRenderedMarker = payload && payload.marker ? payload.marker : null
     currentRenderedItems = items
+
+    const countBadge = document.getElementById('table-word-count-badge')
+    if (countBadge) {
+        countBadge.textContent = `${items.length.toLocaleString()} words`
+    }
 
     setProgressBar(TABLE_PROGRESS_IDS, false, 0, 'Rendering words table...')
 
@@ -497,16 +575,39 @@ document.addEventListener('click', (event) => {
         return
     }
     if (event.target.closest('#btnExportImage')) {
-        exportTableAsImage()
+        setExportStatus('')
+        togglePngQualityPanel()
+        return
+    }
+    if (event.target.closest('#btnExportPngStandard')) {
+        exportTableAsImage('standard')
+        return
+    }
+    if (event.target.closest('#btnExportPngHigh')) {
+        exportTableAsImage('high')
         return
     }
     if (event.target.closest('#btnExportExcel')) {
+        togglePngQualityPanel(false)
         exportTableAsExcel()
         return
     }
 
     const wordButton = event.target.closest('.word-button')
     if (wordButton && wordButton.closest('#tableWordsBody')) {
+        const prevSelected = document.querySelector('#tableWordsBody .word-button.is-selected')
+        if (prevSelected && prevSelected !== wordButton) {
+            prevSelected.classList.remove('is-selected')
+        }
+        wordButton.classList.add('is-selected')
+
+        const timelinePanel = document.getElementById('timeline-panel')
+        if (timelinePanel) {
+            timelinePanel.classList.remove('is-updated')
+            void timelinePanel.offsetWidth
+            timelinePanel.classList.add('is-updated')
+        }
+
         window.__wordalyzerPendingWord = {
             word: wordButton.dataset.word || wordButton.textContent,
             marker: currentRenderedMarker,
